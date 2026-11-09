@@ -929,6 +929,10 @@ tbody tr:hover{background:#FAFAFA;transition:background .12s ease}
         <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V4M4 20h16M8 16v-4M12.5 16V8M17 16v-7"/></svg>
         Statistiques
       </button>
+      <button class="nav-item" data-view="finance">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18M16 14.5h2M7 3.5h10"/></svg>
+        Finances
+      </button>
     </nav>
     <div class="sidebar__foot">
       <div class="sidebar__user">
@@ -1196,6 +1200,9 @@ tbody tr:hover{background:#FAFAFA;transition:background .12s ease}
           </div>
         </div>
       </section>
+
+      <!-- ════ VIEW 7 : FINANCES ════ -->
+      <section class="view" id="view-finance"><div id="finBody"></div></section>
     </div>
   </div>
 </div>
@@ -1561,6 +1568,56 @@ tbody tr:hover{background:#FAFAFA;transition:background .12s ease}
   </div>
 </div>
 
+<div class="overlay" id="txOverlay">
+  <div class="modal" style="max-width:460px">
+    <div class="modal__head"><h3 id="txTitle">Nouvelle dépense</h3><button class="modal__close" data-close>&times;</button></div>
+    <div class="modal__body">
+      <form id="txForm">
+        <div class="form-grid">
+          <div class="field"><label>Catégorie</label><select id="tx-cat" required></select></div>
+          <div class="field"><label>Montant (MAD)</label><input type="number" id="tx-amount" min="1" max="10000000" step="1" required></div>
+          <div class="field"><label>Date</label><input type="date" id="tx-date" required></div>
+          <div class="field"><label>Paiement</label><select id="tx-method"><option value="">Non précisé</option><option value="cash">Espèces</option><option value="card">Carte</option><option value="transfer">Virement</option><option value="cheque">Chèque</option></select></div>
+          <div class="field full"><label>Voiture (optionnel)</label><select id="tx-car"></select></div>
+          <div class="field full"><label>Libellé</label><input type="text" id="tx-label" maxlength="120" placeholder="Ex : Plein Total, vidange Clio…"></div>
+          <div class="field full"><label>Notes</label><input type="text" id="tx-notes" maxlength="1000"></div>
+        </div>
+        <div class="modal__foot">
+          <button type="button" class="btn btn-ghost" data-close>Annuler</button>
+          <button type="submit" class="btn btn-primary">Enregistrer</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+<div class="overlay" id="recOverlay">
+  <div class="modal" style="max-width:460px">
+    <div class="modal__head"><h3>Nouvelle charge fixe</h3><button class="modal__close" data-close>&times;</button></div>
+    <div class="modal__body">
+      <form id="recForm">
+        <div class="form-grid">
+          <div class="field full"><label>Libellé</label><input type="text" id="rec-label" maxlength="120" required placeholder="Ex : Loyer agence, salaire Ahmed…"></div>
+          <div class="field"><label>Catégorie</label><select id="rec-cat" required></select></div>
+          <div class="field"><label>Montant / mois (MAD)</label><input type="number" id="rec-amount" min="1" max="10000000" step="1" required></div>
+          <div class="field"><label>Jour du mois</label><input type="number" id="rec-day" min="1" max="28" required></div>
+          <div class="field"><label>À partir du</label><input type="date" id="rec-start" required></div>
+          <div class="field"><label>Paiement</label><select id="rec-method"><option value="">Non précisé</option><option value="cash">Espèces</option><option value="card">Carte</option><option value="transfer">Virement</option><option value="cheque">Chèque</option></select></div>
+          <div class="field"><label>Voiture (optionnel)</label><select id="rec-car"></select></div>
+        </div>
+        <div class="modal__foot">
+          <button type="button" class="btn btn-ghost" data-close>Annuler</button>
+          <button type="submit" class="btn btn-primary">Enregistrer</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+<style>
+.fin-month{font-size:15px;min-width:150px;text-align:center}
+.fin-cat{position:relative;display:flex;justify-content:space-between;gap:10px;padding:8px 10px;margin-top:6px;font-size:13px;border-radius:8px;overflow:hidden}
+.fin-cat span,.fin-cat b{position:relative;z-index:1}
+.fin-cat i{position:absolute;left:0;top:0;bottom:0;background:#FFF1F2;border-radius:8px}
+</style>
 <div class="toast" id="toast"><svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg><span id="toastMsg">Enregistré</span></div>
 
 <script>
@@ -1801,7 +1858,7 @@ $('#newPwCard').addEventListener('submit',async e=>{
 });
 
 /* ════════ NAV ════════ */
-const TITLES={overview:'Tableau de bord',leads:'Demandes en ligne',bookings:'Réservations',calendar:'Calendrier',fleet:'Flotte',clients:'Clients',contracts:'Contrats',stats:'Statistiques'};
+const TITLES={overview:'Tableau de bord',leads:'Demandes en ligne',bookings:'Réservations',calendar:'Calendrier',fleet:'Flotte',clients:'Clients',contracts:'Contrats',stats:'Statistiques',finance:'Finances'};
 let charts={};
 function switchView(v){
   if(!planAllows(v))v='contracts';
@@ -1814,6 +1871,7 @@ function switchView(v){
   if(v==='calendar')renderCalendar();
   if(v==='stats')renderStats();
   if(v==='contracts')loadContracts().then(renderContracts);
+  if(v==='finance')renderFinance();
 }
 $$('.nav-item').forEach(n=>n.addEventListener('click',()=>switchView(n.dataset.view)));
 
@@ -3547,6 +3605,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){$$('.overlay').forE
 let toastT;
 function toast(msg){$('#toastMsg').textContent=msg;$('#toast').classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>$('#toast').classList.remove('show'),2600);}
 </script>
+<script src="js/finance.js"></script>
 <script src="js/dashboard-mobile.js"></script>
 </body>
 </html>
