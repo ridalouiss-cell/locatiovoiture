@@ -127,7 +127,7 @@
 
     var days    = c.total_days || 0;
     var balance = Math.max(0, (c.total_price || 0) - (c.amount_paid || 0));
-    var name    = agency.name || 'AYM Rent Car';
+    var name    = 'The Renter Car';
     var terms   = (c.terms ? c.terms.split('\n') : TERMS).filter(Boolean);
     // type de carburant : colonne dediee, avec repli sur l'ancien champ texte
     var fuel    = String(c.fuel_type || c.fuel_out || '').toLowerCase();
