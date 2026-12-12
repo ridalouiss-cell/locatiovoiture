@@ -281,60 +281,121 @@
       document.head.appendChild(s);
     });
   }
-  // Hauteur utile d'une page A4 en pixels CSS, marges de pdf() deduites
-  // (297mm - 10mm haut - 12mm bas) a 96 dpi.
-  var PAGE_INNER_PX = (297 - 10 - 12) / 25.4 * 96;
+  // Page A4 : marges du PDF en mm [haut, gauche, bas, droite] et zone utile.
+  var MARGIN = [10, 10, 12, 10];
+  var INNER_W_MM = 210 - MARGIN[1] - MARGIN[3];   // 190
+  var INNER_H_MM = 297 - MARGIN[0] - MARGIN[2];   // 275
+  var MM_PX = 96 / 25.4;
+  var INNER_W_PX = INNER_W_MM * MM_PX;             // largeur de rendu html2pdf
+  var PAGE_INNER_PX = INNER_H_MM * MM_PX;
+  var JPEG_Q = 0.95;
 
-  function fillFirstPage(clone) {
-    var terms = clone.querySelector('.ct-terms');
-    if (!terms) return;
-    function page1Height() {
-      return terms.getBoundingClientRect().top - clone.getBoundingClientRect().top;
-    }
-    // deux passes : la premiere repartit l'espace, la seconde corrige l'arrondi
+  // La page 1 doit descendre jusqu'en bas de la feuille : on mesure l'espace
+  // restant (a la largeur de rendu du PDF) et on le redistribue aux cadres
+  // et aux zones de signature.
+  function fillFirstPage(page1) {
     for (var pass = 0; pass < 2; pass++) {
-      var left = PAGE_INNER_PX - page1Height();
+      var left = PAGE_INNER_PX - 4 - page1.offsetHeight;
       if (left < 8) break;
-      var cur = parseFloat(clone.style.getPropertyValue('--ct-fill')) || 0;
-      clone.style.setProperty('--ct-fill', (cur + left) + 'px');
+      var cur = parseFloat(page1.style.getPropertyValue('--ct-fill')) || 0;
+      page1.style.setProperty('--ct-fill', (cur + left) + 'px');
+    }
+  }
+
+  // Rendu d'un bloc en image (scrollX/Y a 0 : pas de decalage quand la page
+  // est defilee, frequent sur telephone).
+  function canvasOf(h2p, node) {
+    return h2p().set({
+      margin: MARGIN,
+      html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0 },
+      jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+      // les sauts de page sont geres ici (un bloc par page) : sans cela le
+      // "break-before:page" des conditions ajoute une page blanche
+      pagebreak: { mode: [] },
+    }).from(node).toCanvas().get('canvas');
+  }
+
+  // Document A4 d'une page blanche, obtenu via html2pdf (jsPDF n'est pas
+  // expose globalement par le bundle).
+  function blankPdf(h2p) {
+    var dot = document.createElement('canvas');
+    dot.width = dot.height = 1;
+    var ctx = dot.getContext('2d');
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, 1, 1);
+    return h2p().set({
+      margin: MARGIN,
+      image: { type: 'jpeg', quality: JPEG_Q },
+      jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+    }).from(dot, 'canvas').toPdf().get('pdf');
+  }
+
+  // Le contrat tient toujours sur UNE page : l'image est posee sur la page 1,
+  // reduite si elle depasse la zone utile, jamais coupee.
+  function placeOnFirstPage(pdf, src) {
+    var w = INNER_W_MM, h = src.height / src.width * INNER_W_MM;
+    if (h > INNER_H_MM) { w = w * INNER_H_MM / h; h = INNER_H_MM; }
+    pdf.setPage(1);
+    pdf.addImage(src.toDataURL('image/jpeg', JPEG_Q), 'JPEG',
+                 MARGIN[1] + (INNER_W_MM - w) / 2, MARGIN[0], w, h);
+  }
+
+  // Conditions generales : a partir de la page 2, decoupees par page si besoin.
+  function addPages(pdf, src) {
+    var pxPerMm = src.width / INNER_W_MM;
+    var pageH = Math.floor(INNER_H_MM * pxPerMm);
+    for (var y = 0; y < src.height; y += pageH) {
+      var h = Math.min(pageH, src.height - y);
+      var part = document.createElement('canvas');
+      part.width = src.width; part.height = h;
+      var ctx = part.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, part.width, h);
+      ctx.drawImage(src, 0, y, src.width, h, 0, 0, src.width, h);
+      pdf.addPage();
+      pdf.addImage(part.toDataURL('image/jpeg', JPEG_Q), 'JPEG',
+                   MARGIN[1], MARGIN[0], INNER_W_MM, h / pxPerMm);
     }
   }
 
   // Le PDF est rendu depuis une copie hors écran figée en largeur bureau :
-  // sinon, sur téléphone, la mise en page passe en une colonne et le contrat
-  // s'étale sur plusieurs pages au lieu d'une.
+  // sinon, sur téléphone, la mise en page passe en une colonne.
+  // Page 1 = le contrat (toujours entier sur une feuille), pages suivantes =
+  // conditions générales et notes.
   function pdf(el, c) {
     var holder = document.createElement('div');
     holder.className = 'ct-pdf-holder';
-    var clone = el.cloneNode(true);
-    clone.classList.add('ct-pdf');
-    // le clone ne doit hériter d'aucun positionnement de l'original,
+    holder.style.width = INNER_W_PX + 'px';
+    var page1 = el.cloneNode(true);
+    page1.classList.add('ct-pdf');
+    // la copie ne doit hériter d'aucun positionnement de l'original,
     // sinon html2canvas peut capturer une page blanche
-    clone.style.position = 'static';
-    clone.style.left = clone.style.top = clone.style.right = clone.style.bottom = 'auto';
-    clone.style.transform = 'none';
-    clone.style.visibility = 'visible';
-    clone.style.display = 'block';
-    holder.appendChild(clone);
+    page1.style.position = 'static';
+    page1.style.left = page1.style.top = page1.style.right = page1.style.bottom = 'auto';
+    page1.style.transform = 'none';
+    page1.style.visibility = 'visible';
+    page1.style.display = 'block';
+    // les conditions (et notes) partent dans un bloc séparé, même style
+    var rest = page1.cloneNode(false);
+    Array.prototype.slice.call(page1.querySelectorAll('.ct-terms')).forEach(function (t) {
+      rest.appendChild(t);
+    });
+    holder.appendChild(page1);
     document.body.appendChild(holder);
     function cleanup() { if (holder.parentNode) holder.parentNode.removeChild(holder); }
 
-    // La page 1 doit descendre jusqu'en bas de la feuille : on mesure l'espace
-    // restant et on le redistribue aux cadres et aux zones de signature.
-    fillFirstPage(clone);
+    fillFirstPage(page1);
+    var name = 'Contrat-' + number(c) + '.pdf';
 
     return loadH2P().then(function (h2p) {
-      return h2p().set({
-        margin: [10, 10, 12, 10],
-        filename: 'Contrat-' + number(c) + '.pdf',
-        image: { type: 'jpeg', quality: 0.95 },
-        html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' },
-        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
-        pagebreak: { mode: ['css', 'legacy'], avoid: ['.contract__sec', '.contract__sign', 'li'] },
-      }).from(clone).outputPdf('blob');
-    }).then(function (blob) {
+      return canvasOf(h2p, page1).then(function (c1) {
+        return blankPdf(h2p).then(function (doc) { placeOnFirstPage(doc, c1); return doc; });
+      }).then(function (doc) {
+        if (!rest.children.length) return doc;
+        return canvasOf(h2p, rest).then(function (c2) { addPages(doc, c2); return doc; });
+      });
+    }).then(function (doc) {
       cleanup();
-      return new File([blob], 'Contrat-' + number(c) + '.pdf', { type: 'application/pdf' });
+      return new File([doc.output('blob')], name, { type: 'application/pdf' });
     }, function (err) {
       cleanup();
       throw err;
